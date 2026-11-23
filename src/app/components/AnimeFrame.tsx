@@ -178,6 +178,13 @@ const AFTER_LOAD_JS = `
   function ended(src) {
     if (sent) return;
     sent = true;
+     if (document.fullscreenElement || document.webkitFullscreenElement) {
+    if (document.exitFullscreen) {
+      document.exitFullscreen().catch(function () {});
+    } else if (document.webkitExitFullscreen) {
+      document.webkitExitFullscreen();
+    }
+  }
     post({ ended: true, source: src });
   }
 
@@ -293,7 +300,7 @@ export default function AnimeFrame({
     server === "s1"
       ? `${process.env.EXPO_PUBLIC_API_WATCH}/stream/ani/${id}/${episode}/${audio}`
       : server === "s2"
-        ? `${process.env.EXPO_PUBLIC_API_WATCH1}/embed/ani/${id}/${episode}?track=${audio}&autoPlay=1&muted=0&autoSkip=1&autoNext=0&start=0&accent=008da7&captionBg=0&hide=next%2Cpip%2Cserver%2Caudio&logo=https://ik.imagekit.io/zyntax/875870128_18108672005577199_374984678886188044_n.jpg&captionSize=s`
+        ? `${process.env.EXPO_PUBLIC_API_WATCH1}/embed/ani/${id}/${episode}?track=${audio}&autoPlay=1&muted=0&autoSkip=1&autoNext=0&start=0&accent=008da7&captionBg=0&hide=next%2Cpip%2Cserver%2Caudio&logo=https://ik.imagekit.io/zyntax/watermark-faded.png&captionSize=s`
         : `${process.env.EXPO_PUBLIC_API_WATCH2}/embed/ani/${id}/${episode}?track=${audio}`;
 
   const finalRef =
