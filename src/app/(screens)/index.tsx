@@ -14,6 +14,7 @@ import {
 import { getUser, updateUsername, User } from "@/hooks/userActions";
 import {
   clearWatchlist,
+  getWatchlist,
   isInWatchlist,
   subscribeWatchlist,
   toggleWatchlist,
@@ -41,7 +42,12 @@ import {
   TextInput,
   ToastAndroid,
   View,
+  ActivityIndicator,
+  Share,
 } from "react-native";
+import { PlayerServer } from "../watch/[id]";
+import { ServerId, useServer } from "@/hooks/serverPref";
+import { getFanType, peekFanType, FanType } from "@/hooks/fanType";
 
 type TrendingCardProps = { item: TrendingAnime };
 type RecentCardProps = { item: RecentAnime };
@@ -315,9 +321,16 @@ function RecentSkeletonCard() {
   );
 }
 
+const TRAIT_ICONS = [
+  { name: "compass-outline", color: "#C4B5FD" },
+  { name: "flash-outline", color: "#83E7F4" },
+  { name: "heart-outline", color: "#FDA4AF" },
+] as const;
+
 export default function Index() {
   const [activeSlide, setActiveSlide] = useState<number>(0);
   const [sliderWidth, setSliderWidth] = useState<number>(initialSliderWidth);
+  const { setServer, server } = useServer();
   const [data, setData] = useState<Awaited<
     ReturnType<typeof fetchHomeData>
   > | null>(null);
@@ -328,6 +341,18 @@ export default function Index() {
   const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
   const [usernameDraft, setUsernameDraft] = useState<string>("");
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
+  const [fan, setFan] = useState<FanType | null>(null);
+  const [fanLoading, setFanLoading] = useState<boolean>(false);
+  const [fanError, setFanError] = useState<string | null>(null);
+  const PLAYER_SERVERS: PlayerServer[] = [
+    { id: "s1", label: "Server 1", detail: "Fast · HD" },
+    { id: "s2", label: "Server 2", detail: "Backup · HD" },
+    {
+      id: "s3",
+      label: "Server 3",
+      detail: "Alternate · Auto-next not supported",
+    },
+  ];
 
   useEffect(() => {
     const sync = () => {
@@ -337,6 +362,34 @@ export default function Index() {
     sync();
     return subscribeSearches(sync);
   }, []);
+
+  useEffect(() => {
+    if (!isProfileModalOpen) return;
+    peekFanType().then((r) => {
+      if (r) setFan(r);
+    });
+  }, [isProfileModalOpen]);
+
+  const handleRevealFan = async (): Promise<void> => {
+    if (fanLoading) return;
+    setFanLoading(true);
+    setFanError(null);
+
+    const list = await getWatchlist();
+    const r = await getFanType(list);
+
+    if (r.status === "ready") {
+      setFan(r.result);
+    } else {
+      if (r.previous) setFan(r.previous);
+      setFanError(
+        r.status === "not-enough"
+          ? "Watch at least 3 anime to unlock your Anime DNA."
+          : "Couldn't generate it right now. Try again in a bit.",
+      );
+    }
+    setFanLoading(false);
+  };
 
   useEffect(() => {
     const getData = async () => {
@@ -354,10 +407,38 @@ export default function Index() {
     getData();
   }, []);
 
+  const handleShareFan = async (): Promise<void> => {
+    if (!fan) return;
+
+    const message = [
+      `${fan.emoji} My anime fan type is "${fan.type}"`,
+      "",
+      fan.summary,
+      "",
+      fan.topGenres.length ? `Story mix: ${fan.topGenres.join(", ")}` : "",
+      fan.recommendation ? `Next on my list: ${fan.recommendation}` : "",
+      "",
+      "Find yours on anishie:",
+      "https://anishie.vercel.app",
+    ]
+      .filter((line, i, arr) => line !== "" || arr[i - 1] !== "")
+      .join("\n");
+
+    try {
+      await Share.share({ message });
+    } catch (error) {
+      console.log("share failed:", error);
+    }
+  };
+
   const openProfileModal = (): void => {
     setUsernameDraft(user?.username ?? "");
     setProfileMessage(null);
     setIsProfileModalOpen(true);
+  };
+
+  const handlePreferredServerChange = (s: string): void => {
+    setServer(s as ServerId);
   };
 
   const handleSaveUsername = (): void => {
@@ -367,7 +448,7 @@ export default function Index() {
       return;
     }
     updateUsername(usernameDraft);
-    setProfileMessage("Username saved. It will apply after the app restarts." );
+    setProfileMessage("Username saved. It will apply after the app restarts.");
   };
 
   const handleClearWatchlist = (): void => {
@@ -710,102 +791,436 @@ export default function Index() {
                   </Pressable>
                 </View>
 
-                <View style={styles.profileIdentityRow}>
-                  <View style={styles.profileAvatarLarge}>
-                    <Text style={styles.profileAvatarLargeText}>
-                      {(user?.username?.slice(0, 2) || "AN").toUpperCase()}
-                    </Text>
+                <ScrollView
+                  style={styles.profileContentScroll}
+                  contentContainerStyle={styles.profileContent}
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  <View style={styles.profileIdentityRow}>
+                    <View style={styles.profileAvatarLarge}>
+                      <Text style={styles.profileAvatarLargeText}>
+                        {(user?.username?.slice(0, 2) || "AN").toUpperCase()}
+                      </Text>
+                    </View>
+                    <View style={styles.profileIdentityCopy}>
+                      <Text
+                        style={styles.profileIdentityName}
+                        numberOfLines={1}
+                      >
+                        {user?.username || "Anime fan"}
+                      </Text>
+                      <Text style={styles.profileIdentityCaption}>
+                        Local profile · no sign-up required
+                      </Text>
+                    </View>
+                    <View style={styles.profileSparkleBadge}>
+                      <Ionicons
+                        name="sparkles-outline"
+                        size={16}
+                        color={COLORS.purple}
+                      />
+                    </View>
                   </View>
-                  <View style={styles.profileIdentityCopy}>
-                    <Text style={styles.profileIdentityName} numberOfLines={1}>
-                      {user?.username || "Anime fan"}
-                    </Text>
-                    <Text style={styles.profileIdentityCaption}>
-                      Local profile · no sign-up required
-                    </Text>
-                  </View>
-                  <Ionicons
-                    name="sparkles-outline"
-                    size={17}
-                    color={COLORS.purple}
-                  />
-                </View>
 
-                <Text style={styles.profileFieldLabel}>USERNAME</Text>
-                <View style={styles.usernameInputRow}>
-                  <View style={styles.usernameInputShell}>
-                    <Ionicons
-                      name="person-outline"
-                      size={16}
-                      color={COLORS.muted}
-                    />
-                    <TextInput
-                      value={usernameDraft}
-                      onChangeText={(value: string) => {
-                        setUsernameDraft(value);
-                        setProfileMessage(null);
-                      }}
-                      placeholder="Enter your username"
-                      placeholderTextColor="#74768A"
-                      style={styles.usernameInput}
-                      maxLength={15}
-                      autoCapitalize="words"
-                      returnKeyType="done"
-                      accessibilityLabel="Username"
-                    />
+                  <View style={styles.animeDnaCard}>
+                    <View style={styles.animeDnaGlowTop} />
+                    <View style={styles.animeDnaGlowSide} />
+
+                    <View style={styles.animeDnaHeader}>
+                      <View style={styles.animeDnaEyebrowWrap}>
+                        <View style={styles.animeDnaLiveDot} />
+                        <Text style={styles.animeDnaEyebrow}>
+                          YOUR ANIME DNA
+                        </Text>
+                      </View>
+                      <View style={styles.animeDnaBadge}>
+                        <Ionicons name="sparkles" size={10} color="#DDD3FF" />
+                        <Text style={styles.animeDnaBadgeText}>
+                          UNIQUE TO YOU
+                        </Text>
+                      </View>
+                    </View>
+
+                    <Text style={styles.animeDnaTitle}>
+                      Your taste has a signature.
+                    </Text>
+                    <Text style={styles.animeDnaIntro}>
+                      Your watchlist holds clues. Let’s see what kind of anime
+                      fan you are.
+                    </Text>
+
+                    {fan ? (
+                      <>
+                        <View style={styles.animeDnaResultCard}>
+                          <View style={styles.animeDnaOrbitOuter} />
+                          <View style={styles.animeDnaOrbitInner} />
+                          <View style={styles.animeDnaResultTop}>
+                            <View style={styles.animeDnaEmojiMedallion}>
+                              <Text style={styles.animeDnaEmoji}>
+                                {fan.emoji}
+                              </Text>
+                              <View style={styles.animeDnaMedallionSparkle}>
+                                <Ionicons
+                                  name="sparkles"
+                                  size={9}
+                                  color="#171225"
+                                />
+                              </View>
+                            </View>
+                            <View style={styles.animeDnaResultNameBlock}>
+                              <Text style={styles.animeDnaResultOverline}>
+                                YOUR SIGNATURE VIBE
+                              </Text>
+                              <Text
+                                style={styles.animeDnaArchetype}
+                                numberOfLines={2}
+                              >
+                                {fan.type.toUpperCase()}
+                              </Text>
+                            </View>
+                            <View style={styles.animeDnaSeal}>
+                              <Text style={styles.animeDnaSealText}>ANI</Text>
+                            </View>
+                          </View>
+
+                          <Text style={styles.animeDnaDescription}>
+                            {fan.summary}
+                          </Text>
+
+                          <View style={styles.animeDnaDivider} />
+
+                          <View style={styles.animeDnaTraitsHeading}>
+                            <Text style={styles.animeDnaSectionLabel}>
+                              YOUR FAN ENERGY
+                            </Text>
+                            <Text style={styles.animeDnaPersonalMark}>
+                              01 / 03
+                            </Text>
+                          </View>
+                          <View style={styles.animeDnaTraitsRow}>
+                            {fan.traits.slice(0, 3).map((trait, i) => (
+                              <View key={trait} style={styles.animeDnaTrait}>
+                                <Ionicons
+                                  name={TRAIT_ICONS[i % 3].name}
+                                  size={13}
+                                  color={TRAIT_ICONS[i % 3].color}
+                                />
+                                <Text style={styles.animeDnaTraitText}>
+                                  {trait}
+                                </Text>
+                              </View>
+                            ))}
+                          </View>
+                        </View>
+
+                        {fan.topGenres.length > 0 ? (
+                          <View style={styles.animeDnaGenresBlock}>
+                            <View style={styles.animeDnaGenresHeading}>
+                              <Text style={styles.animeDnaSectionLabel}>
+                                YOUR STORY MIX
+                              </Text>
+                              <Ionicons
+                                name="stats-chart-outline"
+                                size={13}
+                                color="#9C8BD5"
+                              />
+                            </View>
+                            <View style={styles.animeDnaGenreChips}>
+                              {fan.topGenres.map((genre, i) => (
+                                <View
+                                  key={genre}
+                                  style={[
+                                    styles.animeDnaGenreChip,
+                                    i === 0 && styles.animeDnaGenreChipPrimary,
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.animeDnaGenreText,
+                                      i === 0 &&
+                                        styles.animeDnaGenreTextPrimary,
+                                    ]}
+                                  >
+                                    {genre.toUpperCase()}
+                                  </Text>
+                                  {i === 0 ? (
+                                    <Ionicons
+                                      name="sparkles"
+                                      size={9}
+                                      color="#E5DCFF"
+                                    />
+                                  ) : null}
+                                </View>
+                              ))}
+                            </View>
+                          </View>
+                        ) : null}
+
+                        {!!fan.recommendation ? (
+                          <View style={styles.animeDnaRecommendation}>
+                            <View style={styles.animeDnaRecommendationIcon}>
+                              <Ionicons
+                                name="compass-outline"
+                                size={15}
+                                color="#C4B5FD"
+                              />
+                            </View>
+                            <Pressable
+                              onPress={() => {
+                                (router.navigate({
+                                  pathname: "/Discover",
+                                  params: {
+                                    searchQuery: fan.recommendation.trim(),
+                                    t: String(Date.now()),
+                                  },
+                                }),
+                                  setIsProfileModalOpen(false));
+                              }}
+                              style={styles.animeDnaRecommendationCopy}
+                            >
+                              <Text style={styles.animeDnaRecommendationLabel}>
+                                YOUR NEXT QUEST
+                              </Text>
+                              <Text
+                                style={styles.animeDnaRecommendationTitle}
+                                numberOfLines={2}
+                              >
+                                {fan.recommendation}
+                              </Text>
+                            </Pressable>
+                            <Ionicons
+                              name="arrow-forward"
+                              size={14}
+                              color="#C4B5FD"
+                            />
+                          </View>
+                        ) : null}
+
+                        <Pressable
+                          onPress={handleShareFan}
+                          style={({ pressed }) => [
+                            styles.animeDnaShareButton,
+                            pressed && styles.profileButtonPressed,
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityLabel="Share my anime DNA"
+                        >
+                          <Ionicons
+                            name="share-social-outline"
+                            size={15}
+                            color="#E5DCFF"
+                          />
+                          <Text style={styles.animeDnaShareText}>
+                            Share my Anime DNA
+                          </Text>
+                          <Ionicons
+                            name="arrow-forward"
+                            size={14}
+                            color="#E5DCFF"
+                          />
+                        </Pressable>
+                      </>
+                    ) : (
+                      <View style={styles.animeDnaLockedCard}>
+                        <View style={styles.animeDnaLockedEmblem}>
+                          <View style={styles.animeDnaLockedRing} />
+                          <Ionicons
+                            name="finger-print-outline"
+                            size={27}
+                            color="#D8CCFF"
+                          />
+                          <View style={styles.animeDnaLockedSparkle}>
+                            <Ionicons
+                              name="sparkles"
+                              size={11}
+                              color={COLORS.cyan}
+                            />
+                          </View>
+                        </View>
+                        <View style={styles.animeDnaLockedCopy}>
+                          <Text style={styles.animeDnaLockedLabel}>
+                            PROFILE SEALED
+                          </Text>
+                          <Text style={styles.animeDnaLockedTitle}>
+                            There’s a fan type in there.
+                          </Text>
+                          <Text style={styles.animeDnaLockedDescription}>
+                            Reveal your signature anime vibe, top story genres,
+                            and a pick for your next watch.
+                          </Text>
+                        </View>
+                        <View style={styles.animeDnaLockedPreview}>
+                          <View style={styles.animeDnaLockedPreviewLine} />
+                          <View
+                            style={[
+                              styles.animeDnaLockedPreviewLine,
+                              styles.animeDnaLockedPreviewShort,
+                            ]}
+                          />
+                          <View
+                            style={[
+                              styles.animeDnaLockedPreviewLine,
+                              styles.animeDnaLockedPreviewTiny,
+                            ]}
+                          />
+                        </View>
+                      </View>
+                    )}
+
+                    {fanError ? (
+                      <Text
+                        style={[styles.profileMessage, styles.animeDnaError]}
+                      >
+                        {fanError}
+                      </Text>
+                    ) : null}
+
+                    <Pressable
+                      onPress={handleRevealFan}
+                      disabled={fanLoading || !!fan}
+                      style={({ pressed }) => [
+                        styles.animeDnaButton,
+                        (fanLoading || !!fan) && styles.animeDnaButtonDisabled,
+                        pressed && styles.profileButtonPressed,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Reveal my anime DNA"
+                    >
+                      {fanLoading ? (
+                        <ActivityIndicator size="small" color="#171225" />
+                      ) : (
+                        <Ionicons
+                          name={fan ? "checkmark-circle" : "sparkles"}
+                          size={15}
+                          color="#171225"
+                        />
+                      )}
+                      <Text style={styles.animeDnaButtonText}>
+                        {fanLoading
+                          ? "Reading your watchlist..."
+                          : fan
+                            ? "Your vibe is revealed"
+                            : "Reveal my Anime DNA"}
+                      </Text>
+                      {!fanLoading && !fan ? (
+                        <Ionicons
+                          name="arrow-forward"
+                          size={15}
+                          color="#171225"
+                        />
+                      ) : null}
+                    </Pressable>
+                    <Text style={styles.animeDnaFootnote}>
+                      Based on your watchlist. Titles are sent to generate it,
+                      then saved on your phone.
+                    </Text>
+                  </View>
+
+                  <View style={styles.profilePreferenceCard}>
+                    <View style={styles.profileSectionHeader}>
+                      <View style={styles.profileSectionIcon}>
+                        <Ionicons
+                          name="play-circle-outline"
+                          size={17}
+                          color={COLORS.purple}
+                        />
+                      </View>
+                      <View style={styles.profileSectionHeaderCopy}>
+                        <Text style={styles.profileSectionTitle}>
+                          Preferred server
+                        </Text>
+                        <Text style={styles.profileSectionSubtitle}>
+                          Your default source for episode playback.
+                        </Text>
+                      </View>
+                      <View style={styles.serverActiveBadge}>
+                        <View style={styles.serverActiveDot} />
+                        <Text style={styles.serverActiveText}>DEFAULT</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.serverOptionsRow}>
+                      {PLAYER_SERVERS.map((serverLocal) => {
+                        const selected = server === serverLocal.id;
+                        return (
+                          <Pressable
+                            key={serverLocal.id}
+                            onPress={() =>
+                              handlePreferredServerChange(serverLocal.id)
+                            }
+                            style={({ pressed }) => [
+                              styles.serverOption,
+                              selected && styles.serverOptionSelected,
+                              pressed && styles.profileButtonPressed,
+                            ]}
+                            accessibilityRole="radio"
+                            accessibilityState={{ selected }}
+                            accessibilityLabel={`${serverLocal.label}${selected ? ", selected" : ""}`}
+                          >
+                            <View
+                              style={[
+                                styles.serverOptionDot,
+                                selected && styles.serverOptionDotSelected,
+                              ]}
+                            />
+                            <Text
+                              style={[
+                                styles.serverOptionText,
+                                selected && styles.serverOptionTextSelected,
+                              ]}
+                            >
+                              {serverLocal.label}
+                            </Text>
+                            {selected ? (
+                              <Ionicons
+                                name="checkmark-circle"
+                                size={14}
+                                color={COLORS.purple}
+                              />
+                            ) : null}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    <Text style={styles.serverOptionHint}>
+                      Switch any time. Your choice will be the starting server
+                      for playback.
+                    </Text>
+                  </View>
+
+                  <View style={styles.profileDivider} />
+
+                  <View style={styles.watchlistSettingRow}>
+                    <View style={styles.clearListIcon}>
+                      <Ionicons
+                        name="bookmark-outline"
+                        size={17}
+                        color="#FDA4AF"
+                      />
+                    </View>
+                    <View style={styles.clearListCopy}>
+                      <Text style={styles.clearListTitle}>Watchlist</Text>
+                      <Text style={styles.clearListDescription}>
+                        Remove every anime saved to My List.
+                      </Text>
+                    </View>
                   </View>
                   <Pressable
-                    onPress={handleSaveUsername}
+                    onPress={handleClearWatchlist}
                     style={({ pressed }) => [
-                      styles.saveUsernameButton,
+                      styles.clearWatchlistButton,
                       pressed && styles.profileButtonPressed,
                     ]}
                     accessibilityRole="button"
-                    accessibilityLabel="Save username"
+                    accessibilityLabel="Clear watchlist"
                   >
-                    <Text style={styles.saveUsernameText}>Save</Text>
-                  </Pressable>
-                </View>
-                {profileMessage ? (
-                  <Text
-                    style={styles.profileMessage}
-                    accessibilityLiveRegion="polite"
-                  >
-                    {profileMessage}
-                  </Text>
-                ) : null}
-
-                <View style={styles.profileDivider} />
-
-                <View style={styles.watchlistSettingRow}>
-                  <View style={styles.clearListIcon}>
-                    <Ionicons
-                      name="bookmark-outline"
-                      size={17}
-                      color="#FDA4AF"
-                    />
-                  </View>
-                  <View style={styles.clearListCopy}>
-                    <Text style={styles.clearListTitle}>Watchlist</Text>
-                    <Text style={styles.clearListDescription}>
-                      Remove every anime saved to My List.
+                    <Ionicons name="trash-outline" size={16} color="#FDA4AF" />
+                    <Text style={styles.clearWatchlistButtonText}>
+                      Clear watchlist
                     </Text>
-                  </View>
-                </View>
-                <Pressable
-                  onPress={handleClearWatchlist}
-                  style={({ pressed }) => [
-                    styles.clearWatchlistButton,
-                    pressed && styles.profileButtonPressed,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Clear watchlist"
-                >
-                  <Ionicons name="trash-outline" size={16} color="#FDA4AF" />
-                  <Text style={styles.clearWatchlistButtonText}>
-                    Clear watchlist
-                  </Text>
-                </Pressable>
+                  </Pressable>
+                </ScrollView>
               </View>
             </KeyboardAvoidingView>
           </SafeAreaView>
@@ -1302,13 +1717,14 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 20,
-    paddingVertical: 24,
+    paddingHorizontal: 18,
+    paddingVertical: 20,
   },
   profileSheet: {
     width: "100%",
     maxWidth: 440,
-    padding: 20,
+    maxHeight: "92%",
+    padding: 18,
     borderRadius: 24,
     backgroundColor: "#141520",
     borderWidth: 1,
@@ -1323,6 +1739,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    paddingBottom: 14,
+  },
+  profileContentScroll: {
+    flexGrow: 0,
+  },
+  profileContent: {
+    paddingBottom: 3,
   },
   profileTitleGroup: { flex: 1 },
   profileEyebrow: {
@@ -1351,8 +1774,7 @@ const styles = StyleSheet.create({
   profileIdentityRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginTop: 20,
-    marginBottom: 21,
+    marginBottom: 12,
     padding: 12,
     borderRadius: 15,
     backgroundColor: "rgba(255,255,255,0.045)",
@@ -1385,6 +1807,548 @@ const styles = StyleSheet.create({
     fontSize: 8,
     marginTop: 4,
   },
+  profileSparkleBadge: {
+    width: 31,
+    height: 31,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    backgroundColor: "rgba(167,139,250,0.1)",
+  },
+  profilePreferenceCard: {
+    marginBottom: 10,
+    padding: 12,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
+    backgroundColor: "#10111A",
+  },
+  profileSectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+  },
+  profileSectionIcon: {
+    width: 33,
+    height: 33,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: "rgba(167,139,250,0.2)",
+    backgroundColor: "rgba(167,139,250,0.1)",
+  },
+  profileSectionHeaderCopy: { flex: 1 },
+  profileSectionTitle: {
+    color: COLORS.white,
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  profileSectionSubtitle: {
+    marginTop: 3,
+    color: COLORS.muted,
+    fontSize: 8,
+    lineHeight: 12,
+  },
+  serverActiveBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    borderRadius: 7,
+    backgroundColor: "rgba(131,231,244,0.08)",
+  },
+  serverActiveDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: COLORS.cyan,
+  },
+  serverActiveText: {
+    color: COLORS.cyan,
+    fontSize: 6,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+  },
+  serverOptionsRow: {
+    flexDirection: "row",
+    gap: 6,
+    marginTop: 11,
+  },
+  serverOption: {
+    minHeight: 36,
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    paddingHorizontal: 3,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
+    backgroundColor: "rgba(255,255,255,0.025)",
+  },
+  serverOptionSelected: {
+    borderColor: "rgba(167,139,250,0.48)",
+    backgroundColor: "rgba(167,139,250,0.1)",
+  },
+  serverOptionDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: "#666779",
+  },
+  serverOptionDotSelected: { backgroundColor: COLORS.purple },
+  serverOptionText: {
+    color: "#A1A1AA",
+    fontSize: 8,
+    fontWeight: "700",
+  },
+  serverOptionTextSelected: { color: COLORS.white },
+  serverOptionHint: {
+    marginTop: 8,
+    color: COLORS.muted,
+    fontSize: 8,
+    lineHeight: 12,
+  },
+  animeDnaCard: {
+    position: "relative",
+    overflow: "hidden",
+    marginBottom: 12,
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "rgba(167,139,250,0.3)",
+    backgroundColor: "#11111B",
+  },
+  animeDnaGlowTop: {
+    position: "absolute",
+    top: -70,
+    right: -45,
+    width: 190,
+    height: 145,
+    borderRadius: 95,
+    backgroundColor: "rgba(124,92,252,0.16)",
+  },
+  animeDnaGlowSide: {
+    position: "absolute",
+    bottom: 130,
+    left: -115,
+    width: 190,
+    height: 130,
+    borderRadius: 95,
+    backgroundColor: "rgba(131,231,244,0.045)",
+  },
+  animeDnaHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  animeDnaEyebrowWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  animeDnaLiveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLORS.cyan,
+  },
+  animeDnaEyebrow: {
+    color: "#D8CCFF",
+    fontSize: 7,
+    fontWeight: "900",
+    letterSpacing: 1.3,
+  },
+  animeDnaBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "rgba(216,204,255,0.15)",
+    backgroundColor: "rgba(167,139,250,0.1)",
+  },
+  animeDnaBadgeText: {
+    color: "#DDD3FF",
+    fontSize: 6,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+  },
+  animeDnaTitle: {
+    marginTop: 11,
+    color: COLORS.white,
+    fontSize: 17,
+    fontWeight: "900",
+    letterSpacing: -0.55,
+  },
+  animeDnaIntro: {
+    marginTop: 4,
+    color: COLORS.muted,
+    fontSize: 9,
+    lineHeight: 14,
+  },
+  animeDnaResultCard: {
+    position: "relative",
+    overflow: "hidden",
+    marginTop: 13,
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(167,139,250,0.23)",
+    backgroundColor: "rgba(124,92,252,0.11)",
+  },
+  animeDnaOrbitOuter: {
+    position: "absolute",
+    top: -45,
+    right: -36,
+    width: 128,
+    height: 128,
+    borderRadius: 64,
+    borderWidth: 1,
+    borderColor: "rgba(216,204,255,0.1)",
+  },
+  animeDnaOrbitInner: {
+    position: "absolute",
+    top: -27,
+    right: -18,
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    borderWidth: 1,
+    borderColor: "rgba(216,204,255,0.1)",
+  },
+  animeDnaResultTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  animeDnaEmojiMedallion: {
+    width: 50,
+    height: 50,
+    position: "relative",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: "rgba(216,204,255,0.35)",
+    backgroundColor: "rgba(167,139,250,0.18)",
+  },
+  animeDnaEmoji: {
+    fontSize: 25,
+  },
+  animeDnaMedallionSparkle: {
+    position: "absolute",
+    right: -4,
+    top: -4,
+    width: 17,
+    height: 17,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 9,
+    backgroundColor: COLORS.cyan,
+  },
+  animeDnaResultNameBlock: {
+    flex: 1,
+  },
+  animeDnaResultOverline: {
+    color: "#AFA5D7",
+    fontSize: 6,
+    fontWeight: "900",
+    letterSpacing: 1,
+  },
+  animeDnaArchetype: {
+    marginTop: 4,
+    color: "#F0EAFE",
+    fontSize: 13,
+    fontWeight: "900",
+    letterSpacing: 0.25,
+  },
+  animeDnaSeal: {
+    width: 29,
+    height: 29,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: "rgba(216,204,255,0.24)",
+    backgroundColor: "rgba(9,10,18,0.24)",
+  },
+  animeDnaSealText: {
+    color: "rgba(233,213,255,0.72)",
+    fontSize: 7,
+    fontWeight: "900",
+    letterSpacing: 0.5,
+  },
+  animeDnaDescription: {
+    marginTop: 10,
+    color: "#D3D0DF",
+    fontSize: 9,
+    lineHeight: 15,
+  },
+  animeDnaDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginTop: 11,
+    marginBottom: 9,
+    backgroundColor: "rgba(255,255,255,0.1)",
+  },
+  animeDnaTraitsHeading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 7,
+  },
+  animeDnaSectionLabel: {
+    color: "#AFA5D7",
+    fontSize: 6,
+    fontWeight: "900",
+    letterSpacing: 0.9,
+  },
+  animeDnaPersonalMark: {
+    color: "rgba(216,204,255,0.4)",
+    fontSize: 6,
+    fontWeight: "900",
+    letterSpacing: 0.7,
+  },
+  animeDnaTraitsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  animeDnaTrait: {
+    minHeight: 25,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.07)",
+    backgroundColor: "rgba(255,255,255,0.05)",
+  },
+  animeDnaTraitText: {
+    color: "#E6E2F1",
+    fontSize: 7,
+    fontWeight: "800",
+  },
+  animeDnaGenresBlock: {
+    marginTop: 12,
+    paddingHorizontal: 2,
+  },
+  animeDnaGenresHeading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 7,
+  },
+  animeDnaGenreChips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 5,
+  },
+  animeDnaGenreChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
+    backgroundColor: "rgba(255,255,255,0.035)",
+  },
+  animeDnaGenreChipPrimary: {
+    borderColor: "rgba(167,139,250,0.3)",
+    backgroundColor: "rgba(167,139,250,0.13)",
+  },
+  animeDnaGenreText: {
+    color: "#B9B6C7",
+    fontSize: 6,
+    fontWeight: "900",
+    letterSpacing: 0.45,
+  },
+  animeDnaGenreTextPrimary: {
+    color: "#E0D7FF",
+  },
+  animeDnaRecommendation: {
+    minHeight: 51,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 11,
+    paddingHorizontal: 9,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(131,231,244,0.12)",
+    backgroundColor: "rgba(131,231,244,0.045)",
+  },
+  animeDnaRecommendationIcon: {
+    width: 31,
+    height: 31,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    backgroundColor: "rgba(167,139,250,0.12)",
+  },
+  animeDnaRecommendationCopy: {
+    flex: 1,
+  },
+  animeDnaRecommendationLabel: {
+    color: COLORS.cyan,
+    fontSize: 6,
+    fontWeight: "900",
+    letterSpacing: 0.85,
+  },
+  animeDnaRecommendationTitle: {
+    marginTop: 3,
+    color: COLORS.white,
+    fontSize: 9,
+    fontWeight: "800",
+  },
+  animeDnaShareButton: {
+    minHeight: 39,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 11,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(167,139,250,0.25)",
+    backgroundColor: "rgba(167,139,250,0.1)",
+  },
+  animeDnaShareText: {
+    color: "#E5DCFF",
+    fontSize: 8,
+    fontWeight: "900",
+  },
+  animeDnaLockedCard: {
+    position: "relative",
+    overflow: "hidden",
+    minHeight: 133,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    marginTop: 13,
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(167,139,250,0.21)",
+    backgroundColor: "rgba(124,92,252,0.09)",
+  },
+  animeDnaLockedEmblem: {
+    width: 52,
+    height: 52,
+    position: "relative",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 19,
+    borderWidth: 1,
+    borderColor: "rgba(216,204,255,0.28)",
+    backgroundColor: "rgba(167,139,250,0.15)",
+  },
+  animeDnaLockedRing: {
+    position: "absolute",
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "rgba(216,204,255,0.18)",
+  },
+  animeDnaLockedSparkle: {
+    position: "absolute",
+    right: -4,
+    top: -4,
+  },
+  animeDnaLockedCopy: {
+    flex: 1,
+  },
+  animeDnaLockedLabel: {
+    color: "#BEB0F2",
+    fontSize: 6,
+    fontWeight: "900",
+    letterSpacing: 1,
+  },
+  animeDnaLockedTitle: {
+    marginTop: 4,
+    color: COLORS.white,
+    fontSize: 11,
+    fontWeight: "900",
+  },
+  animeDnaLockedDescription: {
+    marginTop: 4,
+    color: COLORS.muted,
+    fontSize: 8,
+    lineHeight: 13,
+  },
+  animeDnaLockedPreview: {
+    position: "absolute",
+    right: 9,
+    bottom: 8,
+    flexDirection: "row",
+    gap: 3,
+    opacity: 0.45,
+  },
+  animeDnaLockedPreviewLine: {
+    width: 19,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: "#C4B5FD",
+  },
+  animeDnaLockedPreviewShort: {
+    width: 12,
+    backgroundColor: COLORS.cyan,
+  },
+  animeDnaLockedPreviewTiny: {
+    width: 7,
+    backgroundColor: "#FDA4AF",
+  },
+  animeDnaError: {
+    marginTop: 9,
+  },
+  animeDnaButton: {
+    minHeight: 42,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 11,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: "#C4B5FD",
+  },
+  animeDnaButtonDisabled: {
+    opacity: 0.58,
+  },
+  animeDnaButtonText: {
+    flex: 1,
+    textAlign: "center",
+    color: "#171225",
+    fontSize: 9,
+    fontWeight: "900",
+  },
+  animeDnaFootnote: {
+    marginTop: 7,
+    color: COLORS.muted,
+    fontSize: 7,
+    lineHeight: 11,
+    textAlign: "center",
+  },
+  personalityFootnote: {
+    marginTop: 7,
+    textAlign: "center",
+    color: COLORS.muted,
+    fontSize: 7,
+  },
+  profileUsernameSection: {
+    marginTop: 2,
+  },
   profileFieldLabel: {
     color: COLORS.muted,
     fontSize: 8,
@@ -1397,7 +2361,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   usernameInputShell: {
-    height: 47,
+    height: 45,
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
@@ -1416,7 +2380,7 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   saveUsernameButton: {
-    height: 47,
+    height: 45,
     minWidth: 66,
     alignItems: "center",
     justifyContent: "center",
@@ -1439,13 +2403,13 @@ const styles = StyleSheet.create({
   profileDivider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: COLORS.line,
-    marginTop: 19,
-    marginBottom: 17,
+    marginTop: 16,
+    marginBottom: 14,
   },
   watchlistSettingRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 12,
+    marginBottom: 10,
   },
   clearListIcon: {
     width: 37,
@@ -1467,7 +2431,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   clearWatchlistButton: {
-    minHeight: 43,
+    minHeight: 42,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

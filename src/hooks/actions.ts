@@ -199,6 +199,8 @@ query ($id: Int) {
 const getDetail = (t: { romaji: string; english: string | null }) =>
   t.english || t.romaji;
 
+const EPISODES_API = "https://zyflixmobileapi.vercel.app/api/v1/proxyEpisodes";
+
 const cleanDescription = (html: string | null) =>
   (html ?? "No synopsis available.")
     .replace(/<br\s*\/?>/gi, "\n")
@@ -229,7 +231,49 @@ export type AnimeDetails = {
   related: RelatedAnime[];
 };
 
+type ApiEpisode = {
+  still?: string | null;
+  title?: string;
+  episode: number;
+  overview?: string;
+};
+
+async function fetchEpisodeList(
+  id: number,
+): Promise<{ list: ApiEpisode[]; total: number }> {
+  const byNumber = new Map<number, ApiEpisode>();
+  let total = 0;
+
+  for (let chunk = 0; chunk < 40; chunk++) {
+    const res = await fetch(`${EPISODES_API}?id=${id}&chunk=${chunk}`);
+    if (!res.ok) break;
+    const json = await res.json();
+    if (!json?.success) break;
+
+    const eps: ApiEpisode[] = json.data?.episodes ?? [];
+    total = Number(json.data?.total) || total;
+
+    const before = byNumber.size;
+    eps.forEach((e) => {
+      if (e?.episode) byNumber.set(Number(e.episode), e);
+    });
+
+    if (byNumber.size === before) break;
+    if (total && byNumber.size >= total) break;
+  }
+
+  return {
+    list: [...byNumber.values()].sort((a, b) => a.episode - b.episode),
+    total,
+  };
+}
+
 export async function fetchAnimeDetails(id: number): Promise<AnimeDetails> {
+  const episodesPromise = fetchEpisodeList(id).catch(() => ({
+    list: [] as ApiEpisode[],
+    total: 0,
+  }));
+
   const res = await fetch(ANILIST_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -247,18 +291,17 @@ export async function fetchAnimeDetails(id: number): Promise<AnimeDetails> {
     ? m.nextAiringEpisode.episode - 1
     : (m.episodes ?? 0);
 
-  const streaming: { title: string; thumbnail: string }[] =
-    m.streamingEpisodes ?? [];
+  const { list: apiEpisodes, total: apiTotal } = await episodesPromise;
 
   const episodes: Episode[] =
-    streaming.length > 0
-      ? streaming.map((e, i) => ({
-          id: `ep-${i + 1}`,
-          number: i + 1,
-          title: e.title.replace(/^Episode\s*\d+\s*[-–:]\s*/i, ""),
-          description: "",
+    apiEpisodes.length > 0
+      ? apiEpisodes.map((e) => ({
+          id: `ep-${e.episode}`,
+          number: e.episode,
+          title: e.title || `Episode ${e.episode}`,
+          description: e.overview ?? "",
           duration,
-          image: e.thumbnail ? { uri: e.thumbnail } : undefined,
+          image: e.still ? { uri: e.still } : undefined,
         }))
       : Array.from({ length: aired }, (_, i) => ({
           id: `ep-${i + 1}`,
@@ -267,6 +310,8 @@ export async function fetchAnimeDetails(id: number): Promise<AnimeDetails> {
           description: "",
           duration,
         }));
+
+  const episodeCount = m.episodes ?? (apiTotal || aired);
 
   const franchise = (m.relations?.edges ?? [])
     .filter(
@@ -286,9 +331,9 @@ export async function fetchAnimeDetails(id: number): Promise<AnimeDetails> {
     ...franchise,
     {
       id: m.id,
-      label: getTitle(m.title),
+      label: getDetail(m.title),
       year: m.seasonYear ?? 0,
-      episodeCount: m.episodes ?? aired,
+      episodeCount,
     },
   ]
     .sort((a, b) => a.year - b.year)
@@ -329,7 +374,7 @@ export async function fetchAnimeDetails(id: number): Promise<AnimeDetails> {
     genres: m.genres ?? [],
     rating: m.averageScore ? (m.averageScore / 10).toFixed(1) : "N/A",
     status: m.status,
-    episodeCount: m.episodes ?? aired,
+    episodeCount,
     duration,
     nextEpisode: m.nextAiringEpisode ?? undefined,
     episodes,

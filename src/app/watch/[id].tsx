@@ -23,11 +23,12 @@ import {
   removeFromWatchlist,
   setCurrentEpisode,
 } from "@/hooks/watchActions";
+import { useServer } from "@/hooks/serverPref";
 
 type EpisodeViewMode = "list" | "grid";
 type AudioMode = "sub" | "dub";
 
-type PlayerServer = {
+export type PlayerServer = {
   id: string;
   label: string;
   detail: string;
@@ -219,7 +220,8 @@ export default function Watch() {
     Math.floor((initialEp - 1) / RANGE_SIZE),
   );
   const [audioMode, setAudioMode] = useState<AudioMode>("sub");
-  const [selectedServerId, setSelectedServerId] = useState<string>("s1");
+  const { server } = useServer();
+  const [selectedServerId, setSelectedServerId] = useState<string>(server);
   const [isServerPickerVisible, setIsServerPickerVisible] =
     useState<boolean>(false);
   const [episodeView, setEpisodeView] = useState<EpisodeViewMode>("list");

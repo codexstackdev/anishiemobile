@@ -2,7 +2,7 @@
   "expo": {
     "name": "Anishie",
     "slug": "anishie",
-    "version": "0.6",
+    "version": "0.7",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "anishie",
@@ -30,10 +30,11 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#090A12",
-          "image": "./assets/icon.png",
+          "image": "./assets/adaptive-icon.png",
           "imageWidth": 76
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,
