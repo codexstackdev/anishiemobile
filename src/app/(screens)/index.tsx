@@ -47,7 +47,7 @@ import {
 } from "react-native";
 import { PlayerServer } from "../watch/[id]";
 import { ServerId, useServer } from "@/hooks/serverPref";
-import { getFanType, peekFanType, FanType } from "@/hooks/fanType";
+import { getFanType, peekFanType, FanType, daysUntilRefresh } from "@/hooks/fanType";
 
 type TrendingCardProps = { item: TrendingAnime };
 type RecentCardProps = { item: RecentAnime };
@@ -344,6 +344,9 @@ export default function Index() {
   const [fan, setFan] = useState<FanType | null>(null);
   const [fanLoading, setFanLoading] = useState<boolean>(false);
   const [fanError, setFanError] = useState<string | null>(null);
+  const daysLeft = daysUntilRefresh();
+  const refreshText =
+  daysLeft === 1 ? "Refreshes tomorrow" : `Refreshes in ${daysLeft} days`;
   const PLAYER_SERVERS: PlayerServer[] = [
     { id: "s1", label: "Server 1", detail: "Fast · HD" },
     { id: "s2", label: "Server 2", detail: "Backup · HD" },
@@ -1100,7 +1103,7 @@ export default function Index() {
                         {fanLoading
                           ? "Reading your watchlist..."
                           : fan
-                            ? "Your vibe is revealed"
+                            ? `${refreshText}`
                             : "Reveal my Anime DNA"}
                       </Text>
                       {!fanLoading && !fan ? (

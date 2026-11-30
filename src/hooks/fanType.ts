@@ -1,6 +1,6 @@
 import { File, Paths } from "expo-file-system";
 
-const API = "https://alexaaaa-tau.vercel.app/api/fan-type";
+const API = process.env.EXPO_PUBLIC_API_AI as string;
 
 export type FanType = {
   type: string;
@@ -33,6 +33,12 @@ const monthKey = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 };
+
+export function daysUntilRefresh(): number {
+  const now = new Date();
+  const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  return Math.max(1, Math.ceil((nextMonth.getTime() - now.getTime()) / 86_400_000));
+}
 
 async function readSaved(): Promise<Saved | null> {
   try {
